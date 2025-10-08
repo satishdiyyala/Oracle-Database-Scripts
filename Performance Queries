@@ -1,0 +1,28 @@
+-- Replace with your SQL ID
+DEFINE sql_id = 'your_sql_id_here';
+
+-- Step 1: Identify tables used by the SQL ID
+WITH tables_in_sql AS (
+  SELECT DISTINCT
+         object_owner,
+         object_name
+    FROM v$sql_plan
+   WHERE sql_id = '&sql_id'
+     AND object_type = 'TABLE'
+     AND object_name IS NOT NULL
+)
+
+-- Step 2: Join with DBA_TAB_STATISTICS to get last analyzed time
+SELECT t.object_owner,
+       t.object_name AS table_name,
+       s.last_analyzed,
+       s.num_rows,
+       s.blocks,
+       s.sample_size,
+       s.global_stats,
+       s.user_stats
+  FROM tables_in_sql t
+  LEFT JOIN dba_tab_statistics s
+    ON s.owner = t.object_owner
+   AND s.table_name = t.object_name
+ ORDER BY s.last_analyzed DESC NULLS LAST;
