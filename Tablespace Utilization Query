@@ -1,0 +1,43 @@
+col size_curr_alloc for a16
+col size_w_autoext for a16
+col free_curr_alloc for a16
+col free_w_autoext for a16
+col used_pct for 990.99
+col used_pct_w_autoext for 990.99
+col tablespace_name for a30
+col cnt_df for 999999
+--
+with df as (
+   select /*+ no_merge no_push_pred */
+      tablespace_name,
+      count(0) cnt_df,
+      sum(bytes) size_curr_alloc,
+      NVL(sum(case when ((autoextensible='YES') and (maxbytes>bytes)) then maxbytes else bytes end),0) total_w_autoext
+   from dba_data_files
+   group by tablespace_name
+), fs as (
+   select /*+ no_merge no_push_pred */ tablespace_name, NVL(sum(bytes),0) free_curr_alloc from dba_free_space group by tablespace_name
+), srcdata as (
+   select
+      tablespace_name,
+      contents,
+      cnt_df,
+      sys.dbms_rcvman.num2displaysize(size_curr_alloc) size_curr_alloc,
+      sys.dbms_rcvman.num2displaysize(free_curr_alloc) free_curr_alloc,
+      round(100*(1-free_curr_alloc/size_curr_alloc),2) used_pct,
+      sys.dbms_rcvman.num2displaysize(total_w_autoext) size_w_autoext,
+      sys.dbms_rcvman.num2displaysize(free_curr_alloc+total_w_autoext-size_curr_alloc) free_w_autoext,
+      round(decode(total_w_autoext,0,100*(1-free_curr_alloc/size_curr_alloc),100*(1-((free_curr_alloc+total_w_autoext-size_curr_alloc)/total_w_autoext))),2) used_pct_w_autoext
+   from (dba_tablespaces a left join df using(tablespace_name)) left join fs using (tablespace_name)
+   where contents<>'TEMPORARY'
+)
+select
+   case
+      when contents='UNDO' then '+++ OK'
+      when tablespace_name='SYSAUX' and used_pct_w_autoext<=60 then '+++ OK'
+      when tablespace_name='SYSAUX' and used_pct_w_autoext>60 then '%%% ISSUE'
+      when tablespace_name<>'SYSAUX' and used_pct_w_autoext<=80 then '+++ OK'
+      else '%%% ISSUE'
+   end check_status, s.*
+from srcdata s
+order by case when check_status='+++ OK' then 1 else 0 end, used_pct_w_autoext desc,used_pct desc,tablespace_name;
